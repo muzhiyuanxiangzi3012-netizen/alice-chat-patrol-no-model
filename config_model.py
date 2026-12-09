@@ -151,13 +151,13 @@ class ReviewSectionBase(PluginConfigBase):
 
     _backend_prompt_required: ClassVar[bool] = True
 
-    backend_type: Literal["llm", "jev"] = Field(
+    backend_type: Literal["llm", "jev", "local"] = Field(
         default="llm",
-        description="模型类型：MaiBot LLM 或 Jev SystemOne，二选一",
+        description="模型类型：MaiBot LLM、Jev SystemOne 或本地模型",
         json_schema_extra={
             "label": "模型类型",
             "x-widget": "select",
-            "hint": "LLM 直接使用 MaiBot 已有模型；Jev 不经过 MaiBot，需单独填写 URL、API Key 和模型名",
+            "hint": "LLM 直接使用 MaiBot 已有模型；Jev 单独填写 URL/Key；本地模型从插件 model/ 目录加载 HuggingFace causal LLM",
         },
     )
     model_name: str = Field(
@@ -170,6 +170,18 @@ class ReviewSectionBase(PluginConfigBase):
             "depends_on": "backend_type",
             "depends_value": "llm",
             "hint": "仅 LLM 模式显示；直接复用 MaiBot 模型目录，__default__ 表示任务默认模型",
+        },
+    )
+    local_model: str = Field(
+        default="",
+        description="插件 model/ 下的模型目录名",
+        json_schema_extra={
+            "label": "本地模型",
+            "x-widget": "select",
+            "choices": [],
+            "depends_on": "backend_type",
+            "depends_value": "local",
+            "hint": "仅本地模型模式显示；从插件 model/ 目录扫描，目录名即模型 ID",
         },
     )
     temperature: float = Field(
@@ -253,11 +265,13 @@ class ReviewSectionBase(PluginConfigBase):
     @model_validator(mode="after")
     def _validate_backend_prompt(self):
         if (
-            self.backend_type == "llm"
+            self.backend_type in ("llm", "local")
             and not str(self.prompt or "").strip()
             and bool(self._backend_prompt_required)
         ):
-            raise ValueError("LLM 模式提示词不能为空")
+            raise ValueError("LLM/本地模型模式提示词不能为空")
+        if self.backend_type == "local" and not str(self.local_model or "").strip():
+            raise ValueError("本地模型模式必须选择 model/ 下的模型")
         return self
 
 
@@ -421,12 +435,12 @@ class GroupAdminConfig(PluginConfigBase):
     def _validate_review_prompts(self):
         first = self.review_first
         fallback = self.review_first_fallback
-        if first.backend_type == "llm" and not str(first.prompt or "").strip():
-            raise ValueError("第一轮 LLM 提示词不能为空")
-        if fallback.backend_type == "llm":
+        if first.backend_type in ("llm", "local") and not str(first.prompt or "").strip():
+            raise ValueError("第一轮 LLM/本地模型提示词不能为空")
+        if fallback.backend_type in ("llm", "local"):
             effective = str(fallback.prompt or "").strip() or str(first.prompt or "").strip()
             if not effective:
-                raise ValueError("第一轮降级 LLM 提示词不能为空；第一轮为 Jev 时必须单独填写")
+                raise ValueError("第一轮降级 LLM/本地模型提示词不能为空；第一轮为 Jev 时必须单独填写")
         for section_name, section in (
             ("第一轮", first),
             ("第一轮降级", fallback),

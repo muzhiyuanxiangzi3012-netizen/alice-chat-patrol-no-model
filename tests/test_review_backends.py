@@ -161,7 +161,7 @@ class WebUISchemaTests(unittest.TestCase):
         self.assertNotIn("jev", sections)
         first = sections["review_first"]["fields"]
         for name in (
-            "backend_type", "model_name", "temperature", "max_tokens",
+            "backend_type", "model_name", "local_model", "temperature", "max_tokens",
             "jev_base_url", "jev_api_key", "jev_model", "jev_threshold",
             "timeout_seconds", "prompt",
         ):
@@ -170,6 +170,7 @@ class WebUISchemaTests(unittest.TestCase):
         self.assertIn("__default__", first["model_name"]["choices"])
         self.assertEqual(first["model_name"]["depends_on"], "backend_type")
         self.assertEqual(first["model_name"]["depends_value"], "llm")
+        self.assertEqual(first["local_model"]["depends_value"], "local")
         self.assertEqual(first["jev_base_url"]["depends_on"], "backend_type")
         self.assertEqual(first["jev_base_url"]["depends_value"], "jev")
         self.assertEqual(first["jev_api_key"]["label"], "Jev API Key")

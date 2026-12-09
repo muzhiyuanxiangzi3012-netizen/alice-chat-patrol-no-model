@@ -22,6 +22,7 @@ import random
 import re
 import threading
 import time
+import urllib.request
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -894,7 +895,7 @@ class SentinelMixin:
     def _review_backend_type(self, section_name: str) -> str:
         conf = self._review_section_config(section_name)
         backend = str(getattr(conf, "backend_type", "llm") or "llm").strip().lower()
-        return backend if backend in ("llm", "jev") else "llm"
+        return backend if backend in ("llm", "jev", "local") else "llm"
 
     def _jev_config(self):
         return getattr(self.config, "jev", None)
@@ -920,10 +921,14 @@ class SentinelMixin:
         conf = self._review_section_config(section_name)
         if conf is None:
             return False
-        if self._review_backend_type(section_name) == "jev":
+        backend = self._review_backend_type(section_name)
+        if backend == "jev":
             base_url = str(self._section_jev_value(section_name, "base_url", "") or "").strip()
             model = str(self._section_jev_value(section_name, "model", "") or "").strip()
             return bool(base_url and model)
+        if backend == "local":
+            model = str(getattr(conf, "local_model", "") or "").strip()
+            return bool(model and self._review_prompt_template(section_name).strip())
         # LLM：model_name 为空或 __default__ 时使用 planner2 任务默认模型；
         # 真正阻止调用的是空提示词，而不是空模型名。
         return bool(self._review_prompt_template(section_name).strip())
@@ -1015,6 +1020,46 @@ class SentinelMixin:
                 self.ctx.logger.warning(
                     f"[Planner2-Sentinel] {section_name} LLM 审议不可用"
                     f"（model={model_name or 'task-default'}，{type(e).__name__}）: {e}"
+                )
+            return False, ""
+
+    async def _call_review_local(
+        self,
+        section_name: str,
+        prompt: str,
+        *,
+        max_tokens: int,
+        timeout_seconds: float,
+    ) -> tuple[bool, str]:
+        conf = self._review_section_config(section_name)
+        model_id = str(getattr(conf, "local_model", "") or "").strip()
+        base_url = os.environ.get("LOCAL_MODEL_URL", "http://172.18.0.1:8788").rstrip("/")
+        payload = {
+            "model": model_id,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": self._review_temperature(section_name, 0.1),
+            "max_tokens": max_tokens,
+        }
+        def _post() -> str:
+            req = urllib.request.Request(
+                base_url + "/v1/chat/completions",
+                data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            return str(data["choices"][0]["message"]["content"] or "").strip()
+        try:
+            raw = await asyncio.wait_for(asyncio.to_thread(_post), timeout=timeout_seconds)
+            if not raw:
+                return False, ""
+            return True, raw
+        except Exception as e:
+            if hasattr(self, "ctx") and hasattr(self.ctx, "logger"):
+                self.ctx.logger.warning(
+                    f"[Planner2-Sentinel] {section_name} 本地模型审议不可用"
+                    f"（model={model_id or '未选择'}，{type(e).__name__}）: {e}"
                 )
             return False, ""
 
@@ -1122,6 +1167,22 @@ class SentinelMixin:
         prompt = self._render_review_prompt(
             self._review_prompt_template(section_name), text
         )
+        if backend == "local":
+            ok, raw = await self._call_review_local(
+                section_name,
+                prompt,
+                max_tokens=self._review_max_tokens(section_name, 512),
+                timeout_seconds=self._review_timeout(section_name, 60.0),
+            )
+            if not ok:
+                return JudgeVerdict(False, "review", "", ok=False)
+            verdict = self._parse_judge_result(raw)
+            if hasattr(self, "ctx") and hasattr(self.ctx, "logger"):
+                self.ctx.logger.debug(
+                    f"[Planner2-Sentinel] {section_name} 本地模型返回 "
+                    f"chars={len(raw)} violation={verdict.violation} ok={verdict.ok}"
+                )
+            return verdict
         ok, raw = await self._call_review_llm(
             section_name,
             prompt,

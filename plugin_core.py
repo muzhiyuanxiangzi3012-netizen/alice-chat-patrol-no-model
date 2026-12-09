@@ -48,12 +48,12 @@ class PluginCore(MaiBotPlugin):
             "spam_guard": ["enabled"],
             "auto_moderate": ["enabled"],
             "review_first": [
-                "backend_type", "model_name", "temperature", "max_tokens",
+                "backend_type", "model_name", "local_model", "temperature", "max_tokens",
                 "jev_base_url", "jev_api_key", "jev_model", "jev_threshold",
                 "timeout_seconds", "prompt",
             ],
             "review_first_fallback": [
-                "backend_type", "model_name", "temperature", "max_tokens",
+                "backend_type", "model_name", "local_model", "temperature", "max_tokens",
                 "jev_base_url", "jev_api_key", "jev_model", "jev_threshold",
                 "timeout_seconds", "prompt",
             ],
@@ -72,14 +72,15 @@ class PluginCore(MaiBotPlugin):
         descriptions = {
             "spam_guard": "按 60 秒内完全相同内容重复次数拦截复读刷屏。",
             "auto_moderate": "第一轮命中后进入第二轮静默复核，确认后撤回、禁言并通报。",
-            "review_first": "选择模型类型；LLM 复用 MaiBot 模型目录，Jev 需单独填写 URL、API Key 和模型名。",
-            "review_first_fallback": "第一轮审议不可用时启用；LLM 提示词留空则继承第一轮，Jev 连接独立填写。",
+            "review_first": "选择模型类型；LLM 复用 MaiBot 模型目录，Jev 需单独填写连接，本地模型从插件 model/ 目录加载。",
+            "review_first_fallback": "第一轮审议不可用时启用；LLM 提示词留空则继承第一轮，Jev/本地连接独立填写。",
             "review_second": "第一轮命中后的静默复核模型，只使用 MaiBot LLM；提示词必填。",
         }
         labels = {
             "enabled": "开关",
             "backend_type": "模型类型",
             "model_name": "MaiBot 模型",
+            "local_model": "本地模型",
             "temperature": "温度",
             "max_tokens": "最大输出",
             "timeout_seconds": "请求超时",
@@ -105,6 +106,7 @@ class PluginCore(MaiBotPlugin):
             "review_second": "第二轮 LLM 提示词",
         }
         model_names = cls._mai_model_names()
+        local_model_names = cls._local_model_names()
         sections: dict[str, Any] = {}
         for section_order, (section_name, field_names) in enumerate(keep_sections.items()):
             source = source_sections.get(section_name)
@@ -137,6 +139,7 @@ class PluginCore(MaiBotPlugin):
                         "zh-CN": {
                             "choice:llm": "MaiBot LLM",
                             "choice:jev": "Jev SystemOne",
+                            "choice:local": "本地模型",
                         }
                     }
                 elif field_name == "model_name":
@@ -149,6 +152,11 @@ class PluginCore(MaiBotPlugin):
                             "choice:__default__": "任务默认模型",
                         }
                     }
+                elif field_name == "local_model":
+                    field["choices"] = local_model_names or [""]
+                    field["default"] = local_model_names[0] if local_model_names else ""
+                    field["placeholder"] = "选择 model/ 下的模型"
+                    field["hint"] = "来自插件 model/ 目录；目录名即模型 ID，仅支持 HuggingFace causal LLM"
                 elif field_name == "jev_model":
                     field["placeholder"] = "jev-latest"
                 fields[field_name] = field
@@ -157,6 +165,21 @@ class PluginCore(MaiBotPlugin):
         schema["sections"] = sections
         schema["layout"] = {"type": "auto", "tabs": []}
         return schema
+
+    @staticmethod
+    def _local_model_names() -> list[str]:
+        """读取插件 model/ 下的模型目录名；目录名即本地模型 ID。"""
+        try:
+            root = Path(__file__).resolve().parent / "model"
+            if not root.is_dir():
+                return []
+            return sorted(
+                child.name
+                for child in root.iterdir()
+                if child.is_dir() and (child / "config.json").is_file()
+            )
+        except Exception:
+            return []
 
     @staticmethod
     def _mai_model_names() -> list[str]:

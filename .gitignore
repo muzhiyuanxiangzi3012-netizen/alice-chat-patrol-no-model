@@ -9,3 +9,5 @@ logs/
 admin_state.json
 .env
 backups/
+
+model/
