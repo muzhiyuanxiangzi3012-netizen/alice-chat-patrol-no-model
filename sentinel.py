@@ -1037,7 +1037,7 @@ class SentinelMixin:
         payload = {
             "model": model_id,
             "messages": [{"role": "user", "content": prompt}],
-            "temperature": self._review_temperature(section_name, 0.1),
+            "temperature": 0.0,
             "max_tokens": max_tokens,
         }
         def _post() -> str:
@@ -1168,11 +1168,14 @@ class SentinelMixin:
             self._review_prompt_template(section_name), text
         )
         if backend == "local":
+            # 0.5B 级小模型对“提示词末尾换行”很敏感；本地路径直接拼接正文，避免误判。
+            if prompt.endswith("\n" + text):
+                prompt = prompt[: -(len(text) + 1)] + text
             ok, raw = await self._call_review_local(
                 section_name,
                 prompt,
                 max_tokens=self._review_max_tokens(section_name, 512),
-                timeout_seconds=self._review_timeout(section_name, 60.0),
+                timeout_seconds=max(120.0, self._review_timeout(section_name, 60.0)),
             )
             if not ok:
                 return JudgeVerdict(False, "review", "", ok=False)
