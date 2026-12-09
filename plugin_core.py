@@ -9,10 +9,12 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict, deque
 from datetime import datetime
+import json
 import os
 from pathlib import Path
 import re
 import time
+import urllib.request
 from typing import Any, ClassVar, Optional
 
 from maibot_sdk import MaiBotPlugin, PluginConfigBase
@@ -34,6 +36,9 @@ _STREAM_CACHE_MAX = 5000
 _STREAM_CACHE_KEEP = 4000
 _STATE_TTL_SECONDS = 86400
 _BUFFER_TTL_SECONDS = 120
+_LOCAL_MODEL_URL = os.environ.get("LOCAL_MODEL_URL", "http://172.18.0.1:8788").rstrip("/")
+_LOCAL_MODEL_HEARTBEAT_SECONDS = 20
+_LOCAL_MODEL_LEASE_SECONDS = 90.0
 
 
 class PluginCore(MaiBotPlugin):
@@ -72,7 +77,7 @@ class PluginCore(MaiBotPlugin):
         descriptions = {
             "spam_guard": "按 60 秒内完全相同内容重复次数拦截复读刷屏。",
             "auto_moderate": "第一轮命中后进入第二轮静默复核，确认后撤回、禁言并通报。",
-            "review_first": "选择模型类型；LLM 复用 MaiBot 模型目录，Jev 需单独填写连接，本地模型从插件 model/ 目录加载。",
+            "review_first": "选择模型类型；LLM 复用 MaiBot 模型目录，Jev 需单独填写连接，本地模型从插件 model/ 目录加载并受生命周期管理。",
             "review_first_fallback": "第一轮审议不可用时启用；LLM 提示词留空则继承第一轮，Jev/本地连接独立填写。",
             "review_second": "第一轮命中后的静默复核模型，只使用 MaiBot LLM；提示词必填。",
         }
@@ -219,6 +224,7 @@ class PluginCore(MaiBotPlugin):
         self._ledger = PunishLedger()
         self._user_locks: dict[str, asyncio.Lock] = {}
         self._cleanup_task: Optional[asyncio.Task] = None
+        self._local_model_task: Optional[asyncio.Task] = None
         self._last_cleanup_time: float = 0
         self._primary_planner_active_until: dict[int, float] = {}
         self._injection_marks: dict[str, float] = {}
@@ -227,18 +233,28 @@ class PluginCore(MaiBotPlugin):
 
     async def on_load(self) -> None:
         if not self.config.plugin.enabled:
+            await self._local_model_deactivate()
             return
         self._ensure_op_log_capacity()
         self._start_cleanup()
+        self._start_local_model_task()
+        await self._local_model_sync(preload=True)
 
     async def on_unload(self) -> None:
         self._stop_cleanup()
+        self._stop_local_model_task()
+        await self._local_model_deactivate()
 
     async def on_config_update(self, scope: str, config_data: dict[str, Any], version: str) -> None:
         if scope != "self":
             return
         self.set_plugin_config(config_data)
         self._ensure_op_log_capacity()
+        if self.config.plugin.enabled:
+            self._start_local_model_task()
+        else:
+            self._stop_local_model_task()
+        await self._local_model_sync(preload=True)
         if version:
             self.ctx.logger.debug(f"群管理插件配置更新: {version}")
 
@@ -253,6 +269,87 @@ class PluginCore(MaiBotPlugin):
         if self._cleanup_task and not self._cleanup_task.done():
             self._cleanup_task.cancel()
         self._cleanup_task = None
+
+    # ===== 本地模型生命周期 =====
+
+    def _selected_local_model(self) -> str:
+        if not self.config.plugin.enabled or not self.config.auto_moderate.enabled:
+            return ""
+        for section_name in ("review_first", "review_first_fallback"):
+            section = getattr(self.config, section_name, None)
+            if section is None or getattr(section, "backend_type", "") != "local":
+                continue
+            model = str(getattr(section, "local_model", "") or "").strip()
+            if model:
+                return model
+        return ""
+
+    async def _local_model_admin(
+        self,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        timeout: float = 6.0,
+    ) -> dict[str, Any] | None:
+        url = _LOCAL_MODEL_URL + path
+        body = None
+        if payload is not None:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+        def _post() -> dict[str, Any]:
+            req = urllib.request.Request(
+                url,
+                data=body,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(_post), timeout=timeout)
+        except Exception as exc:
+            self.ctx.logger.warning(
+                f"[本地模型] 服务请求失败 {path}: {type(exc).__name__}: {exc}"
+            )
+            return None
+
+    async def _local_model_sync(self, *, preload: bool = False) -> None:
+        model = self._selected_local_model()
+        if not model:
+            await self._local_model_deactivate()
+            return
+        await self._local_model_admin(
+            "/admin/activate",
+            {
+                "model": model,
+                "preload": bool(preload),
+                "lease_seconds": _LOCAL_MODEL_LEASE_SECONDS,
+            },
+        )
+
+    async def _local_model_deactivate(self) -> None:
+        await self._local_model_admin("/admin/deactivate", {})
+
+    def _start_local_model_task(self) -> None:
+        if self._local_model_task and not self._local_model_task.done():
+            return
+        self._local_model_task = asyncio.create_task(self._local_model_loop())
+
+    def _stop_local_model_task(self) -> None:
+        if self._local_model_task and not self._local_model_task.done():
+            self._local_model_task.cancel()
+        self._local_model_task = None
+
+    async def _local_model_loop(self) -> None:
+        while True:
+            try:
+                await asyncio.sleep(_LOCAL_MODEL_HEARTBEAT_SECONDS)
+                await self._local_model_sync(preload=False)
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                self.ctx.logger.error("[本地模型] 心跳循环异常", exc_info=True)
 
     async def _cleanup_loop(self):
         while True:

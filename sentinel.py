@@ -1028,6 +1028,7 @@ class SentinelMixin:
         section_name: str,
         prompt: str,
         *,
+        text: str = "",
         max_tokens: int,
         timeout_seconds: float,
     ) -> tuple[bool, str]:
@@ -1037,6 +1038,7 @@ class SentinelMixin:
         payload = {
             "model": model_id,
             "messages": [{"role": "user", "content": prompt}],
+            "text": text,
             "temperature": 0.0,
             "max_tokens": max_tokens,
         }
@@ -1174,6 +1176,7 @@ class SentinelMixin:
             ok, raw = await self._call_review_local(
                 section_name,
                 prompt,
+                text=text,
                 max_tokens=self._review_max_tokens(section_name, 512),
                 timeout_seconds=max(120.0, self._review_timeout(section_name, 60.0)),
             )

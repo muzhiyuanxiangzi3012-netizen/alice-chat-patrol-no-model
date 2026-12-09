@@ -181,7 +181,7 @@ class ReviewSectionBase(PluginConfigBase):
             "choices": [],
             "depends_on": "backend_type",
             "depends_value": "local",
-            "hint": "仅本地模型模式显示；从插件 model/ 目录扫描，目录名即模型 ID",
+            "hint": "仅本地模型模式显示；从插件 model/ 目录扫描，目录名即模型 ID；支持 causal LLM 与序列分类器",
         },
     )
     temperature: float = Field(
@@ -441,6 +441,12 @@ class GroupAdminConfig(PluginConfigBase):
             effective = str(fallback.prompt or "").strip() or str(first.prompt or "").strip()
             if not effective:
                 raise ValueError("第一轮降级 LLM/本地模型提示词不能为空；第一轮为 Jev 时必须单独填写")
+        if (
+            first.backend_type == "local"
+            and fallback.backend_type == "local"
+            and str(first.local_model or "").strip() != str(fallback.local_model or "").strip()
+        ):
+            raise ValueError("第一轮与降级不能选择不同的本地模型；本地服务同一时间只驻留一个模型")
         for section_name, section in (
             ("第一轮", first),
             ("第一轮降级", fallback),
