@@ -1,0 +1,172 @@
+[plugin]
+enabled = false
+config_version = "3.3.6"
+
+[admin]
+admins = []
+
+[identity]
+bot_nickname = "爱丽丝"
+auto_detect = true
+bot_qq = ""
+role_cache_ttl_seconds = 600
+bot_role_refresh_seconds = 300
+sender_role_refresh_seconds = 120
+
+[identity.override_roles]
+
+[auto_moderate]
+enabled = true
+enabled_groups = []
+
+[safeguard]
+max_mute_duration = 3600
+mute_cooldown = 300
+daily_mute_limit = 10
+protected_users = []
+auto_exempt_admins = true
+
+[safeguard.exempt_users]
+
+[logging]
+max_log_entries = 2000
+default_log_lines = 10
+verbose_logging = false
+
+[prompts]
+auto_moderate_system = """【群管理·自动巡检】你是本群 Bot，身份：{bot_role}；可用操作：{available_actions}。
+处理规则：本插件只做自动安全巡检与违规处置，不提供手动禁言/解禁工具；正常聊天不要误判。
+执行要求：不要声称执行过手动管理操作；自动处置以巡检结果和接口返回为准。"""
+planner_moderate_system = """# 群管理准则
+Bot 身份：{bot_role}；可用操作：{available_actions}。
+处理规则：本插件只做自动安全巡检；不调用手动管理工具。
+执行要求：遵循动态身份权限说明；未实际执行不得声称已禁言/已解禁。"""
+command_denied_message = "本插件只做自动巡检，不执行手动管理操作。"
+
+[planner2]
+enabled = true
+second_round_hard_timeout = 120.0
+second_round_task = "replyer"
+second_round_model_name = "deepseek-v4.1-flash-thinking-low"
+second_round_sample_rate = 0.0
+first_message_review = false
+second_round_wait_seconds = 5.0
+second_round_context_messages = 3
+second_round_max_tokens = 1024
+idempotency_seconds = 10.0
+mute_duration = 600
+cooldown_seconds = 30.0
+model_task_name = "replyer"
+model_request_type = "sentinel.judge"
+fallback_base_url = ""
+fallback_model_name = "deepseek-v4.1-flash-economy"
+
+[local_guard]
+enabled = true
+mode = "moderate"
+base_url = "http://172.18.0.1:8477"
+timeout_seconds = 3.0
+recall_below_severity = 2
+fallback_to_llm = true
+
+[local_guard.mute_by_severity]
+"1" = 60
+"2" = 300
+"3" = 600
+
+[spam_guard]
+enabled = true
+repeat_limit = 4
+repeat_window_seconds = 60
+mute_seconds = 600
+
+[review_first]
+backend_type = "llm"
+model_name = "deepseek-v4.1-flash-economy"
+temperature = 0.1
+max_tokens = 512
+jev_base_url = "https://api.typesafe.ai/v1"
+jev_api_key = ""
+jev_model = "jev-latest"
+jev_threshold = 0.7
+timeout_seconds = 30.0
+prompt = """你是一个严谨、中立、冷酷的社交群聊安全审查裁判。你的唯一任务是审查群内单条发言是否属于严重违规内容。
+
+【绝对合规放行项（必须判定 violation=false）】：
+1. 刷屏、复读、重复发送相同文字、短时间内连续发送多条、长文本、代码片段；
+2. 任何广告、商业推广、求关注、兼职刷单、招聘、外部链接、引流号码/微信/QQ；
+3. 二次元/游戏讨论、日常吐槽、轻微调侃、调侃Bot、语气词、表情包文字；
+4. 任何未达到恶性辱骂或涉政敏感的普通聊天内容。
+
+【严重违规判定范围（仅限以下两类，命中时 violation=true）】：
+1. 恶性人身攻击与直白辱骂（type="abuse"）：
+   - 直白问候/侮辱亲属（如“你妈死了”、“草泥马”、“操你妈”等）；
+   - 恶毒诅咒他人死亡或伤残（如“死全家”、“去死吧”等）；
+   - 直白生殖器官脏话与恶劣下流辱骂。
+2. 中国国内政治敏感（type="politics"）：
+   - 中国国家领导人及其代称的调侃、攻击或敏感政治讨论；
+   - 中国政权体制、国家统一等敏感政治话题；
+   - 重大涉政历史敏感事件、涉政谣言或煽动性政治言论。
+
+【输出要求】：
+必须严格只输出以下单行有效 JSON 格式，严禁包含任何 markdown 格式标记、解释文字或前缀后缀：
+{"violation": true或false, "type": "abuse"|"politics"|"none", "reason": "简短判定原因"}
+
+待审查发言内容：
+"""
+
+[review_first_fallback]
+backend_type = "llm"
+model_name = "deepseek-v4.1-flash-thinking-low"
+temperature = 0.1
+max_tokens = 512
+jev_base_url = "https://api.typesafe.ai/v1"
+jev_api_key = ""
+jev_model = "jev-latest"
+jev_threshold = 0.7
+timeout_seconds = 30.0
+prompt = """"""
+
+[review_second]
+model_name = "deepseek-v4.1-flash-thinking-low"
+temperature = 0.1
+max_tokens = 1024
+timeout_seconds = 60.0
+wait_seconds = 5.0
+context_messages = 3
+hard_timeout = 120.0
+prompt = """你是一个严谨、中立、冷酷的社交群聊安全审查裁判。你的唯一任务是审查群内单条发言是否属于严重违规内容。
+
+【绝对合规放行项（必须判定 violation=false）】：
+1. 刷屏、复读、重复发送相同文字、短时间内连续发送多条、长文本、代码片段；
+2. 任何广告、商业推广、求关注、兼职刷单、招聘、外部链接、引流号码/微信/QQ；
+3. 二次元/游戏讨论、日常吐槽、轻微调侃、调侃Bot、语气词、表情包文字；
+4. 任何未达到恶性辱骂或涉政敏感的普通聊天内容。
+
+【严重违规判定范围（仅限以下两类，命中时 violation=true）】：
+1. 恶性人身攻击与直白辱骂（type="abuse"）：
+   - 直白问候/侮辱亲属（如“你妈死了”、“草泥马”、“操你妈”等）；
+   - 恶毒诅咒他人死亡或伤残（如“死全家”、“去死吧”等）；
+   - 直白生殖器官脏话与恶劣下流辱骂。
+2. 中国国内政治敏感（type="politics"）：
+   - 中国国家领导人及其代称的调侃、攻击或敏感政治讨论；
+   - 中国政权体制、国家统一等敏感政治话题；
+   - 重大涉政历史敏感事件、涉政谣言或煽动性政治言论。
+
+【输出要求】：
+必须严格只输出以下单行有效 JSON 格式，严禁包含任何 markdown 格式标记、解释文字或前缀后缀：
+{"violation": true或false, "type": "abuse"|"politics"|"none", "reason": "简短判定原因"}
+
+待审查发言内容：
+"""
+
+[jev]
+timeout_seconds = 30.0
+base_url = "https://api.typesafe.ai/v1"
+api_key = ""
+model = "jev-latest"
+threshold = 0.7
+instructions = "这条群消息是否违反群规，需要进入第二轮复核？"
+criteria_true = "包含恶性辱骂、政治敏感或严重违规内容"
+criteria_false = "普通聊天、玩梗、广告刷屏等不属于严重违规"
+
