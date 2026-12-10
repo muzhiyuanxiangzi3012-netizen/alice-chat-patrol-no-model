@@ -20,7 +20,7 @@ sender_role_refresh_seconds = 120
 [identity.override_roles]
 
 [auto_moderate]
-enabled = false
+enabled = true
 enabled_groups = []
 
 [safeguard]
@@ -87,9 +87,9 @@ repeat_window_seconds = 60
 mute_seconds = 600
 
 [review_first]
-backend_type = "jev"
+backend_type = "local"
 model_name = "deepseek-v4.1-flash-economy"
-local_model = ""
+local_model = "multilingual-toxicity-small-int8"
 temperature = 0.1
 max_tokens = 512
 timeout_seconds = 30.0
@@ -98,10 +98,11 @@ jev_base_url = "https://xiangzi.pc.ci:8443"
 jev_api_key = "apikey-xiangzi-PlI99tkJ"
 jev_model = "jev-xiangzi"
 jev_threshold = 0.7
+
 [review_first_fallback]
-backend_type = "llm"
+backend_type = "local"
 model_name = "deepseek-v4.1-flash-thinking-low"
-local_model = ""
+local_model = "multilingual-toxicity-small-int8"
 temperature = 0.1
 max_tokens = 512
 timeout_seconds = 30.0
