@@ -415,6 +415,18 @@ class JevSectionConfig(PluginConfigBase):
     )
 
 
+class LocalServiceConfig(PluginConfigBase):
+    __ui_label__ = "本地模型服务"; __ui_icon__ = "server"; __ui_order__ = 14
+    base_url: str = Field(
+        default="http://127.0.0.1:8788",
+        description="本地推理服务地址；环境变量 LOCAL_MODEL_URL 优先于此项",
+        json_schema_extra={
+            "label": "服务地址",
+            "hint": "插件与推理服务同机同网络时填 127.0.0.1；插件在 Docker 容器内时填宿主网关（如 172.18.0.1）。环境变量 LOCAL_MODEL_URL 优先。",
+        },
+    )
+
+
 class GroupAdminConfig(PluginConfigBase):
     plugin: PluginSectionConfig = Field(default_factory=PluginSectionConfig)
     admin: AdminSectionConfig = Field(default_factory=AdminSectionConfig)
@@ -425,6 +437,7 @@ class GroupAdminConfig(PluginConfigBase):
     prompts: PromptsSectionConfig = Field(default_factory=PromptsSectionConfig)
     planner2: Planner2SectionConfig = Field(default_factory=Planner2SectionConfig)
     local_guard: LocalGuardSectionConfig = Field(default_factory=LocalGuardSectionConfig)
+    local_service: LocalServiceConfig = Field(default_factory=LocalServiceConfig)
     spam_guard: SpamGuardSectionConfig = Field(default_factory=SpamGuardSectionConfig)
     review_first: FirstReviewConfig = Field(default_factory=FirstReviewConfig)
     review_first_fallback: FirstReviewFallbackConfig = Field(default_factory=FirstReviewFallbackConfig)

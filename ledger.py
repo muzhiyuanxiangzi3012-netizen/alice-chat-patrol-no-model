@@ -53,8 +53,8 @@ class PunishLedger:
         except Exception as e:  # noqa: BLE001
             import logging
 
-            logging.getLogger("plugin.maimai_group_admin").error(
-                f"[群管理] 惩戒账本初始化失败: {e}"
+            logging.getLogger("plugin.alice.chat-patrol").error(
+                f"[聊天巡逻] 惩戒账本初始化失败: {e}"
             )
 
     def _connect(self) -> sqlite3.Connection:
@@ -99,8 +99,8 @@ class PunishLedger:
         except Exception as e:  # noqa: BLE001
             import logging
 
-            logging.getLogger("plugin.maimai_group_admin").warning(
-                f"[群管理] 惩戒流水写入失败: {e}"
+            logging.getLogger("plugin.alice.chat-patrol").warning(
+                f"[聊天巡逻] 惩戒流水写入失败: {e}"
             )
 
     def today_violation_count(self, group_id: int, user_id: int) -> int:

@@ -65,8 +65,8 @@ class AdminState:
         except Exception as e:  # noqa: BLE001
             import logging
 
-            logging.getLogger("plugin.maimai_group_admin").warning(
-                f"[群管理] 管理员状态持久化失败: {e}"
+            logging.getLogger("plugin.alice.chat-patrol").warning(
+                f"[聊天巡逻] 管理员状态持久化失败: {e}"
             )
 
     # ---------- 群管开关 ----------

@@ -4,14 +4,14 @@
   "name": "聊天巡逻",
   "description": "自动安全巡检与聊天辅助：确定性复读拦截、第一轮语义初筛（LLM/Jev 双后端）、第二轮静默复核与自动处置、身份感知与提示词注入、回复守门、统一处罚护栏、自愈与持久化审计；不包含管理员 # 命令和自然语言禁言工具。",
   "author": {
-    "name": "DeepSeek-V4",
-    "url": "https://github.com/DeepSeek-V4-Pro"
+    "name": "Makinohara Shok",
+    "url": "https://github.com/muzhiyuanxiangzi3012-netizen"
   },
   "license": "GPL-v3.0-or-later",
   "plugin_type": "plugin",
   "urls": {
-    "repository": "https://github.com/DeepSeek-V4-Pro/maimai_group_admin",
-    "homepage": "https://github.com/DeepSeek-V4-Pro/maimai_group_admin"
+    "repository": "https://github.com/muzhiyuanxiangzi3012-netizen",
+    "homepage": "https://github.com/muzhiyuanxiangzi3012-netizen"
   },
   "host_application": {
     "min_version": "1.0.0",

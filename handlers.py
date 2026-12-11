@@ -80,13 +80,13 @@ class HandlerMixin:
             self._group_roles[gid] = new_role
             self._role_refresh_time[gid] = now
             self.ctx.logger.info(
-                f"[群管理] 实时内存感知: Bot群权限实时变动(0ms) group={gid} role={new_role} action={sub_type}"
+                f"[聊天巡逻] 实时内存感知: Bot群权限实时变动(0ms) group={gid} role={new_role} action={sub_type}"
             )
         elif target_uid > 0:
             new_member_role = "admin" if sub_type == "set" else "member"
             self._known_roles[(gid, target_uid)] = (new_member_role, now)
             self.ctx.logger.info(
-                f"[群管理] 实时内存感知: 群成员角色变动 group={gid} user={target_uid} role={new_member_role}"
+                f"[聊天巡逻] 实时内存感知: 群成员角色变动 group={gid} user={target_uid} role={new_member_role}"
             )
 
     # ===== Prompt 构建 =====
@@ -332,7 +332,7 @@ class HandlerMixin:
             if aborted:
                 return {"action": "abort"}
         except Exception as e:
-            self.ctx.logger.warning(f"[群管理] Planner2 巡检异常: {e}", exc_info=True)
+            self.ctx.logger.warning(f"[聊天巡逻] Planner2 巡检异常: {e}", exc_info=True)
 
         return {"action": "continue"}
 

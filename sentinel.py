@@ -1034,7 +1034,7 @@ class SentinelMixin:
     ) -> tuple[bool, str]:
         conf = self._review_section_config(section_name)
         model_id = str(getattr(conf, "local_model", "") or "").strip()
-        base_url = os.environ.get("LOCAL_MODEL_URL", "http://172.18.0.1:8788").rstrip("/")
+        base_url = self._local_service_url()
         payload = {
             "model": model_id,
             "messages": [{"role": "user", "content": prompt}],

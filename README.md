@@ -1,6 +1,6 @@
 # 聊天巡逻 v3.3.6-34only
 
-由原 `maimai_group_admin` 备份拆解而来，**只保留第 3、4 类能力**：
+本插件聚焦群聊安全巡检，**只保留第 3、4 类能力**：
 
 - 第 3 类：自动安全巡检与处置
 - 第 4 类：聊天辅助与风控保障
@@ -13,7 +13,7 @@
 - 显示名称：`聊天巡逻`
 - 服务器插件目录：`/opt/qq-bot/data/MaiMBot-bots/55837440382a4ea8839544779172744b/plugins/alice_chat-patrol`
 - WebUI 状态：已启用并加载成功（`enabled=true`、`loaded=true`、`success`）
-- 旧“群管理助手”：保持禁用，未被覆盖；不要与聊天巡逻同时启用，避免双重巡检
+- 不要与其他巡检插件同时启用，避免双重巡检
 - 本地安装包默认 `plugin.enabled=false`；服务器部署副本已通过 WebUI 启用
 - 版本管理：本地 `chat_patrol` 目录使用 Git `main` 分支跟踪，初始提交记录见 `git log`
 
@@ -67,15 +67,15 @@ config_version = "3.3.6"
 
 [planner2]
 enabled = true
-second_round_model_name = "deepseek-v4.1-flash-thinking-low"
+second_round_model_name = ""
 second_round_wait_seconds = 5.0
 second_round_context_messages = 3
 second_round_max_tokens = 1024
 second_round_hard_timeout = 120.0
 
 [local_guard]
-enabled = true
-base_url = "http://172.18.0.1:8477"
+enabled = false
+base_url = "http://127.0.0.1:8477"
 timeout_seconds = 3.0
 recall_below_severity = 2
 fallback_to_llm = true
@@ -96,12 +96,49 @@ mute_seconds = 600
 
 安装包中的 `plugin.enabled` 默认是 `false`，避免和旧群管同时巡检；服务器上的“聊天巡逻”已通过 WebUI 启用并加载成功。换机部署时请先确认旧群管已停用，再打开开关。
 
+## 第一轮后端与本地模型
+
+第一轮审议（`review_first`）和它的降级（`review_first_fallback`）各有三种后端，由 `backend_type` 选择：
+
+- `llm`：走 MaiBot 自己的模型服务，**开箱即用，不需要任何外部依赖**。`model_name = "__default__"` 表示用任务默认模型。发行包默认就是这一档。
+- `jev`：走 TypeSafe Jev SystemOne，需要在 `jev_api_key` 填自己的 key。
+- `local`：走插件 `model/` 目录里的本地模型，**需要额外的推理服务，见下**。
+
+### local 模式必须自备推理服务
+
+插件进程本身不加载模型，代码里没有 torch / transformers / onnxruntime，它只是一个 HTTP 客户端。`model/` 目录只提供权重，**不含推理引擎**。选择 `local` 前必须自行起一个服务，并在 `[local_service] base_url` 指向它（环境变量 `LOCAL_MODEL_URL` 优先级更高）。
+
+- 插件与推理服务同机同网络：填 `http://127.0.0.1:8788`
+- 插件跑在 Docker 容器里、服务在宿主机：填宿主网关，例如 `http://172.18.0.1:8788`。**容器内的 `127.0.0.1` 指向容器自身，填错会导致本地模型静默不可用。**
+
+服务需要实现以下接口（FastAPI/Flask 均可，参考依赖 `torch`、`transformers`、`onnxruntime`、`tokenizers`）：
+
+```
+GET  /health                 -> {"status":"ok"}
+GET  /v1/models              -> {"models":[{"id":"<目录名>","kind":"classifier|causal"}]}
+POST /v1/moderate            <- {"text":"..."}
+                             -> {"violation":bool,"severity":int,"labels":[...],
+                                 "scores":{...},"model":"<目录名>","kind":"classifier"}
+POST /v1/chat/completions    <- {"model":"...","messages":[...],"max_tokens":512}
+                             -> OpenAI 兼容响应（causal LLM 用）
+GET  /admin/status           -> {"loaded_model":...,"desired_model":...,"lease_remaining":...}
+POST /admin/activate         <- {"model":"...","preload":true,"lease_seconds":90}
+POST /admin/heartbeat        <- {"model":"...","lease_seconds":90}
+POST /admin/deactivate       -> {}
+```
+
+模型 ID 就是 `model/<目录名>`，目录内必须有 `config.json`。服务按 `architectures` 区分类型：`*ForSequenceClassification` 走分类器（优先加载 `onnx/model_quantized.onnx`），`*ForCausalLM` / `*LMHeadModel` 走 `AutoModelForCausalLM`。
+
+租约机制：插件 `on_load` 调 `/admin/activate` 预加载，之后每 20 秒 `/admin/heartbeat` 续租，`on_unload` 调 `/admin/deactivate`。服务端租约默认 90 秒，超时未续租应自行卸载模型释放内存。**同一时间只驻留一个模型**，因此主后端与降级后端的 `local_model` 必须一致（配置层有强制校验）。
+
+若服务不可达，插件不会崩溃，只在日志打 `[本地模型] 服务请求失败` 警告并让本轮审议失败。**没有推理服务时请不要选 local**，否则语义审核会静默失效，只剩确定性的复读拦截仍在工作。
+
 ## 数据与部署
 
 - 处罚账本：`/MaiMBot/data/plugins/alice.chat-patrol/punish_records.db`
 - 管理员状态：同目录 `admin_state.json`
 - 二审审计：同目录 `sentinel_audit.jsonl`，按 20 MB 轮转
-- 本插件使用独立 id `alice.chat-patrol`，不会覆盖原 `deepseek-v4-pro.maimai-group-admin`；但两者同时启用会造成双重巡检，部署后只应启用其中一个。
+- 本插件使用独立 id `alice.chat-patrol`；若与其他巡检插件同时启用会造成双重巡检，部署后只应启用其中一个。
 - 部署前先备份原插件目录和原插件数据目录；聊天巡逻的数据目录会在首次运行时自动创建。
 
 ## 模块

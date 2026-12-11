@@ -36,7 +36,7 @@ _STREAM_CACHE_MAX = 5000
 _STREAM_CACHE_KEEP = 4000
 _STATE_TTL_SECONDS = 86400
 _BUFFER_TTL_SECONDS = 120
-_LOCAL_MODEL_URL = os.environ.get("LOCAL_MODEL_URL", "http://172.18.0.1:8788").rstrip("/")
+_LOCAL_MODEL_DEFAULT_URL = "http://127.0.0.1:8788"
 _LOCAL_MODEL_HEARTBEAT_SECONDS = 20
 _LOCAL_MODEL_LEASE_SECONDS = 90.0
 
@@ -66,6 +66,7 @@ class PluginCore(MaiBotPlugin):
                 "model_name", "temperature", "max_tokens", "timeout_seconds",
                 "wait_seconds", "context_messages", "hard_timeout", "prompt",
             ],
+            "local_service": ["base_url"],
         }
         titles = {
             "spam_guard": "刷屏助手",
@@ -73,6 +74,7 @@ class PluginCore(MaiBotPlugin):
             "review_first": "第一轮审议主模型",
             "review_first_fallback": "第一轮审议主模型降级后",
             "review_second": "第二轮审议主模型",
+            "local_service": "本地模型服务",
         }
         descriptions = {
             "spam_guard": "按 60 秒内完全相同内容重复次数拦截复读刷屏。",
@@ -80,6 +82,7 @@ class PluginCore(MaiBotPlugin):
             "review_first": "选择模型类型；LLM 复用 MaiBot 模型目录，Jev 需单独填写连接，本地模型从插件 model/ 目录加载并受生命周期管理。",
             "review_first_fallback": "第一轮审议不可用时启用；LLM 提示词留空则继承第一轮，Jev/本地连接独立填写。",
             "review_second": "第一轮命中后的静默复核模型，只使用 MaiBot LLM；提示词必填。",
+            "local_service": "本地模型模式使用的推理服务地址；仅 backend_type=local 时生效。",
         }
         labels = {
             "enabled": "开关",
@@ -127,11 +130,12 @@ class PluginCore(MaiBotPlugin):
                 if field_name not in source_fields:
                     continue
                 field = dict(source_fields[field_name])
-                field["label"] = (
-                    prompt_labels.get(section_name, "LLM 提示词")
-                    if field_name == "prompt"
-                    else labels.get(field_name, field_name)
-                )
+                if field_name == "prompt":
+                    field["label"] = prompt_labels.get(section_name, "LLM 提示词")
+                elif section_name == "local_service" and field_name == "base_url":
+                    field["label"] = "服务地址"
+                else:
+                    field["label"] = labels.get(field_name, field_name)
                 field["description"] = ""
                 field["order"] = field_order
                 field["hidden"] = False
@@ -159,9 +163,9 @@ class PluginCore(MaiBotPlugin):
                     }
                 elif field_name == "local_model":
                     field["choices"] = local_model_names or [""]
-                    field["default"] = local_model_names[0] if local_model_names else ""
+                    field["default"] = cls._preferred_local_model(local_model_names)
                     field["placeholder"] = "选择 model/ 下的模型"
-                    field["hint"] = "来自插件 model/ 目录；目录名即模型 ID，仅支持 HuggingFace causal LLM"
+                    field["hint"] = "来自插件 model/ 目录；目录名即模型 ID；支持 HuggingFace causal LLM 与序列分类器"
                 elif field_name == "jev_model":
                     field["placeholder"] = "jev-latest"
                 fields[field_name] = field
@@ -185,6 +189,22 @@ class PluginCore(MaiBotPlugin):
             )
         except Exception:
             return []
+
+    @staticmethod
+    def _preferred_local_model(names: list[str]) -> str:
+        """默认优先选序列分类器（第一轮审议的本职用途），没有则取字母序首个。"""
+        if not names:
+            return ""
+        root = Path(__file__).resolve().parent / "model"
+        for name in names:
+            try:
+                cfg = json.loads((root / name / "config.json").read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            archs = " ".join(str(a) for a in (cfg.get("architectures") or []))
+            if "SequenceClassification" in archs or cfg.get("problem_type"):
+                return name
+        return names[0]
 
     @staticmethod
     def _mai_model_names() -> list[str]:
@@ -256,7 +276,7 @@ class PluginCore(MaiBotPlugin):
             self._stop_local_model_task()
         await self._local_model_sync(preload=True)
         if version:
-            self.ctx.logger.debug(f"群管理插件配置更新: {version}")
+            self.ctx.logger.debug(f"插件配置更新: {version}")
 
     # ===== 后台任务 =====
 
@@ -271,6 +291,15 @@ class PluginCore(MaiBotPlugin):
         self._cleanup_task = None
 
     # ===== 本地模型生命周期 =====
+
+    def _local_service_url(self) -> str:
+        """本地推理服务地址：环境变量 > 插件配置 > 127.0.0.1 默认。调用时求值，改配置无需重启。"""
+        env = str(os.environ.get("LOCAL_MODEL_URL", "") or "").strip()
+        if env:
+            return env.rstrip("/")
+        conf = getattr(self.config, "local_service", None)
+        url = str(getattr(conf, "base_url", "") or "").strip()
+        return (url or _LOCAL_MODEL_DEFAULT_URL).rstrip("/")
 
     def _selected_local_model(self) -> str:
         if not self.config.plugin.enabled or not self.config.auto_moderate.enabled:
@@ -291,7 +320,7 @@ class PluginCore(MaiBotPlugin):
         *,
         timeout: float = 6.0,
     ) -> dict[str, Any] | None:
-        url = _LOCAL_MODEL_URL + path
+        url = self._local_service_url() + path
         body = None
         if payload is not None:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -359,7 +388,7 @@ class PluginCore(MaiBotPlugin):
             except asyncio.CancelledError:
                 break
             except Exception:
-                self.ctx.logger.error("[群管理] 清理循环异常", exc_info=True)
+                self.ctx.logger.error("[聊天巡逻] 清理循环异常", exc_info=True)
 
     def _cleanup_memory(self):
         now = time.time()
@@ -521,7 +550,7 @@ class PluginCore(MaiBotPlugin):
                         return False, err
             return True, result
         except Exception as e:
-            self.ctx.logger.warning(f"[群管理] API调用失败: {api_name}: {e}")
+            self.ctx.logger.warning(f"[聊天巡逻] API调用失败: {api_name}: {e}")
             return False, str(e)
 
     async def _call_action_api(self, api_name: str, **params: Any) -> tuple[bool, Any]:
@@ -596,7 +625,7 @@ class PluginCore(MaiBotPlugin):
                 return role
             return None
         except Exception as e:
-            self.ctx.logger.warning(f"[群管理] 目标角色检测失败: group={group_id} user={user_id}: {e}")
+            self.ctx.logger.warning(f"[聊天巡逻] 目标角色检测失败: group={group_id} user={user_id}: {e}")
             return None
 
     async def _refresh_sender_role(self, group_id: int, sender_id: int) -> Optional[str]:
@@ -675,17 +704,17 @@ class PluginCore(MaiBotPlugin):
                     role = data.get("role", "member")
                     self._group_roles[group_id] = role
                     self._role_refresh_time[group_id] = time.time()
-                    self.ctx.logger.info(f"[群管理] 角色检测结果: group={group_id} role={role}")
+                    self.ctx.logger.info(f"[聊天巡逻] 角色检测结果: group={group_id} role={role}")
                     return role
                 else:
                     # 查询失败不等同于"非管理员"：保留旧角色，60 秒后重试
                     self._role_refresh_time[group_id] = time.time() - refresh_interval + 60
                     self.ctx.logger.warning(
-                        f"[群管理] Bot角色查询失败，保留旧角色: group={group_id} role={existing} err={data}"
+                        f"[聊天巡逻] Bot角色查询失败，保留旧角色: group={group_id} role={existing} err={data}"
                     )
                     return existing
             except Exception as e:
-                self.ctx.logger.warning(f"[群管理] Bot角色检测失败，保留旧角色: group={group_id}: {e}")
+                self.ctx.logger.warning(f"[聊天巡逻] Bot角色检测失败，保留旧角色: group={group_id}: {e}")
                 self._role_refresh_time[group_id] = time.time() - refresh_interval + 60
                 return existing
         else:

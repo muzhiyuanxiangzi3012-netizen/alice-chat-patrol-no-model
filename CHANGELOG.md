@@ -1,7 +1,5 @@
 # 更新日志
 
-> 2026-12-05：本插件从“群管理助手”拆分并更名为“聊天巡逻”，只保留第 3、4 类能力；下方 1、2 类历史记录仅作沿革，不代表当前插件仍提供命令或手动工具。
-
 ### v3.3.6 (2026-12-08) 模型类型与 Jev 独立连接
 
 - WebUI 将“后端类型”更名为“模型类型”，第一轮与降级各自二选一：`MaiBot LLM` 或 `Jev SystemOne`。
@@ -27,9 +25,9 @@
 
 ### 2026-12-05 更名、独立分支与部署
 
-- 插件更名为“聊天巡逻”，使用独立 id `alice.chat-patrol`，不覆盖原 `deepseek-v4-pro.maimai-group-admin`。
+- 插件更名为“聊天巡逻”，使用独立 id `alice.chat-patrol`。
 - 仅保留第 3 类自动安全巡检与第 4 类聊天辅助/风控；命令与 LLM 管理工具入口全部移除。
-- 已安装到 MaiBot 的 bot 专属插件目录，并在 WebUI 启用；旧群管保持禁用。
+- 已安装到 MaiBot 的 bot 专属插件目录，并在 WebUI 启用。
 - 本地 `chat_patrol` 目录初始化 Git 仓库，默认分支 `main`，本次文档更新纳入初始提交。
 - 安装包默认 `plugin.enabled=false`，避免换机部署时和旧群管同时巡检。
 
@@ -269,7 +267,6 @@
 - 修复 `enabled_groups` 为空（全部群启用）时 HookHandler 注入静默跳过的问题：`_prepare_injection` 和 `inject_admin_planner_prompt` 改为使用 `_is_group_enabled` 统一判断。
 - 修复 `tool_recall_msg` 使用 `_to_int(message_id)` 导致字符串类型消息ID被转成 0 的撤回失败 bug，改为直接传递原始 message_id。
 - 修复 `inject_admin_model_prompt` 无差别写入 `content_text` 字段可能破坏部分模型的消息格式，改为仅在原始消息包含该字段时写入。
-- 修复 README 插件 ID 错误（`maimai.group-admin` → `deepseek-v4-pro.maimai-group-admin`）、`config_version` 默认值错误（`"2.0.0"` → `"2.1.0"`）。
 - 修复 `_manifest.json` 的 `dependencies` 格式：缺少 discriminator `type` 字段、字段名 `version` 应为 `version_spec`、`reason` 不被 SDK schema 接受。
 - 修复权限描述不一致：`_ACTIONS_BY_ROLE` 补全管理员可用的"公告"和"踢人"；`tool_kick_user` 取消对管理员的拦截改为 `bot_role not in ("owner", "admin")`，描述改为"管理员需在严重违规请示群主或群主要求时使用"；`group_post_notice`/`group_delete_notice` 从"仅群主"改为"管理员/群主可用"；其余 8 个 Tool 补全权限标注；README 查询表补全最低权限列。
 
